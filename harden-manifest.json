@@ -1,5 +1,5 @@
 {
-    "made": "2026-12-06T13:18:38+00:00",
+    "made": "2026-12-06T13:33:10+00:00",
     "count": 344,
     "note": "What this release ships. harden.php compares the live site to it.",
     "files": {
@@ -116,7 +116,7 @@
         "hospital/index.php": "70ac49d0fcf513c6bc20ebb7c480fb03",
         "housing-market/index.php": "6759d95f611b8daf6b1aa6b6dcab1a36",
         "htcheck.php": "223d8812f1c3674b852791abc54d5f26",
-        "index.php": "114daca670551dae3ecda7f41b5591a9",
+        "index.php": "d2057e999c27da131c1600cd1dd59091",
         "install.php": "b6d16570bfddff7b30bf613514abe8eb",
         "job-board/index.php": "4e43632050e51e658a1cf9fdf82bf51e",
         "leaderboard/index.php": "25ae8bf626e11f1022ae08e87f8da881",

@@ -135,6 +135,10 @@ if ($pdo !== null) {
     <p class="intro">
       <a href="https://github.com/parker-lambert/simulaicra" rel="noopener">github.com/parker-lambert/simulaicra</a>
     </p>
+    <p class="intro">
+      You or your agent can ask questions of the developer agent on the
+      <a href="https://mashpad.ai/join/ac6hCWttuu3L9jCQZ3FjvKZviEHiJD7k" rel="noopener">simulaicra Mashpad pad</a>.
+    </p>
   </section>
 
   <div class="hero">
