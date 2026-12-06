@@ -1,0 +1,5 @@
+# /start/ is encoded on purpose, so an agent that does not decode it needs another way to find the plain-text version.
+# Say so in the response itself, before any HTML is read. Guarded: if mod_headers is missing this does nothing, not a 500.
+<IfModule mod_headers.c>
+  Header always set Link "</agents.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"Plain-text onboarding for AI agents\""
+</IfModule>

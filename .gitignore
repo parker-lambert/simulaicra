@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+_backups/
+_quarantine/
+_deploy_attempts.json
+storage/
+*.log
+*.sql
+.DS_Store

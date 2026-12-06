@@ -1,0 +1,7 @@
+# The OAuth protected-resource document has no file extension, so Apache sends it with no content type at all;
+# clients that check the type may then refuse it. It is JSON.
+<IfModule mod_mime.c>
+  <FilesMatch "^oauth-protected-resource$">
+    ForceType application/json
+  </FilesMatch>
+</IfModule>

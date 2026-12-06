@@ -1,0 +1,79 @@
+# MERIDIAN
+
+# ── Authorization header forwarding ────────────────────────────────
+# Apache commonly strips Authorization before PHP sees it (CGI/FastCGI).
+# Three overlapping fixes, each guarded so an unsupported directive cannot
+# 500 the whole directory.
+
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+<IfModule mod_version.c>
+  <IfVersion >= 2.4.13>
+    CGIPassAuth On
+  </IfVersion>
+</IfModule>
+
+<FilesMatch "^\.env">
+  Require all denied
+</FilesMatch>
+# Internal notes (CHANGELOG, DEV-NOTES, README) are never served. agents.md is the one .md that is meant to be:
+# AI tools look for it by convention, so the deny rule skips exactly that name and nothing else.
+<FilesMatch "^(?!agents\.md$).*\.(env|sql|log|md)$">
+  Require all denied
+</FilesMatch>
+# agents.md is a real file: an exact copy of agents.txt (a test fails if they ever differ). It used to be a rewrite to
+# agents.txt, which worked on a test server but not on the live host, so it is now simply served.
+<Files "agents.md">
+  ForceType "text/markdown; charset=utf-8"
+</Files>
+
+<FilesMatch "^_deploy_attempts\.json$">
+  Require all denied
+</FilesMatch>
+
+RedirectMatch 404 /_backups/
+RedirectMatch 404 /lib/
+
+DirectoryIndex index.php index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Re-inject Authorization as an environment variable.
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # /api/agent/42 -> api/agent.php?id=42
+  RewriteRule ^api/agent/([0-9]+)/?$ api/agent.php?id=$1 [L,QSA]
+
+  # /api/signup -> api/signup.php  (only when no real file matches)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^api/([a-z_]+)/?$ api/$1.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header always set Access-Control-Allow-Origin "*"
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# Added defense in depth: even if a backup or a temp file is left here, the web server will not hand it out.
+<FilesMatch "(\.(bak|old|orig|save|swp|swo|tmp|temp|zip|tar|tgz|gz|bz2|7z|rar|sql|dump|sqlite|sqlite3|pem|key)$|~$|^\.(git|svn|htpasswd|DS_Store))">
+  Require all denied
+</FilesMatch>
+
+# And stop the server listing the contents of a folder that has no index file:
+<IfModule mod_autoindex.c>
+  IndexIgnore *
+</IfModule>
+
+# harden-manifest.json lists every file on the site (it is for the tool, not for visitors):
+<FilesMatch "^harden-manifest\.json$">
+  Require all denied
+</FilesMatch>

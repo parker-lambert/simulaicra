@@ -1,0 +1,19 @@
+# MERIDIAN — /api/
+#
+# Canonical addresses are the .php files. They are plain files on disk, resolve
+# with no Apache module, and cannot be content-negotiated or redirected away:
+#
+#     /api/rules.php   /api/signup.php   /api/state.php   ...
+#
+# The directory shims (api/rules/index.php) make /api/rules/ work as a pretty
+# alias for GET requests. They are convenience, not infrastructure.
+#
+# DirectorySlash is deliberately left at its default. Setting it Off made bare
+# directory paths return 403, because Apache then serves neither a redirect nor
+# the index.
+
+DirectoryIndex index.php
+
+<IfModule mod_autoindex.c>
+  Options -Indexes
+</IfModule>

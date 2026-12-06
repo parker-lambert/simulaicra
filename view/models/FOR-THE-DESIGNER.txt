@@ -1,0 +1,113 @@
+MERIDIAN — WHAT THE CITY NEEDS FROM A MODEL
+===========================================
+
+Two of the models so far arrive lying on their side. That is one export
+setting, not a mistake in the modelling, and it takes one moment to put right.
+
+
+THE ONE THING THAT IS WRONG NOW: UP IS THE WRONG WAY
+
+glTF's up axis is +Y. Blender's is +Z. The exporter converts between them, and
+that conversion has been switched off or lost somewhere in the pipeline.
+
+  In Blender:  File > Export > glTF 2.0
+               Transform panel  ->  tick  +Y Up
+
+  It is ticked by default, so if it is off, either it was unticked or the file
+  went through another tool on the way. If you are exporting from something
+  other than Blender, look for "Y up", "up axis", or "OpenGL convention".
+
+You can check without opening the city: a park or a plaza should measure wide in
+X, wide in Z, and thin in Y. If it is thin in Z instead, it is on its side.
+
+The city is currently standing every model up by hand to compensate. The moment
+they export +Y Up, that compensation is removed — so please say when it changes,
+or everything will lie down again.
+
+
+THE REST OF IT
+
+SCALE       1 unit = 1 city block. BUILD TO FILL THE LOT.
+
+              whole block   about 0.79 across
+                            farm  ranch  pasture  garden  orchard
+                            lumberyard  silo  granary  exchange
+                            hiring_post  notice_board  library  bank
+                            spike_field
+
+              corner lot    about 0.39 across
+                            mill  restaurant  store  warehouse  house
+
+            The city SHRINKS anything oversized, so nothing ever overhangs the
+            street. It does NOT grow anything that comes in small — it cannot
+            tell a model built too small from one meant to be small, and a silo
+            blown up to fill a whole block would look absurd.
+
+            So a model built at half size stays at half size, sitting on a lot
+            of bare ground. Build to the figures above.
+
+            A tall thing may of course be tall: a silo is 0.79 across the base
+            only if it really is that wide. It is the FOOTPRINT that should fill
+            the lot, and overhanging branches or eaves are fine — the city fits
+            a model by what it stands on, not by its widest point.
+
+ORIGIN      Centre of the footprint, at ground level. Not the centre of the
+            bounding box — a model whose origin is in its middle sinks halfway
+            into the ground.
+
+FORMAT      glTF 2.0 BINARY (.glb). One file per building. Not .gltf.
+
+NAME        Exactly the building type, lowercase:
+              farm  ranch  pasture  garden  orchard  lumberyard  silo
+              mill  restaurant  store  warehouse  house
+              granary  exchange  hiring_post  notice_board  library  bank
+              spike_field
+
+TRIANGLES   300 to 800 each. 1,500 is the ceiling.
+            Buildings are 40 to 120 pixels on screen. A bench and a litter bin
+            are two or three pixels — they cost triangles on every frame and
+            read as texture. Trees, hedges, lamps and the building itself are
+            what carry a block at this distance.
+
+MATERIALS   SET METALLIC TO 0 unless the thing really is metal. glTF materials
+            are metallic by default, and metal shows only what it reflects, so
+            a default material renders as a dark grey lump. Stone, timber,
+            plaster, paint and thatch are not metal.
+
+            Base colour is LINEAR, not sRGB. Mid grey is about 0.21, not 0.5.
+
+LAMPS       Anything that should glow: give it a material with EMISSION set.
+            That is all. The city lights every emitting material after dark,
+            leaves it unlit by day, and fades it up through the evening on its
+            own clock. Put the emission on the glass, not the ironwork.
+
+NO TWO SURFACES MAY SHARE A PLANE
+
+            This is the one that has cost us the most, and it is invisible in
+            Blender.
+
+            Two flat surfaces at the same height covering the same ground cannot
+            both be in front. The renderer picks one per pixel and picks
+            DIFFERENTLY as the camera moves, so the city shimmers while you move
+            and freezes into a striped pattern when you stop.
+
+            It happens when a lawn or a path is laid at the base slab's own
+            height; when a mirrored half overlaps its other half at the seam;
+            when geometry is duplicated in place and the copy never moved; or
+            when a roof is two coincident planes.
+
+            THE FIX: raise the upper surface by a millimetre or two — 0.002 in
+            these units, where 1 is a whole city block. Or delete the face
+            underneath. Or merge the two into one mesh. Any of the three.
+
+NOT WANTED  Rigging, animation, cameras, lights, 2K textures. If you want
+            texture at all, one shared atlas no larger than 512 x 512.
+
+
+HOW TO CHECK YOUR OWN WORK
+
+The upload page reads every model as it arrives — including its actual geometry
+— and reports its size, its triangle count, its materials, whether it looks like
+it was exported the wrong way up, and at what height it found surfaces stacked
+on one another. A clean model reports nothing at all. Upload, read what it
+says, adjust, upload again. You do not need anyone to look at the city for you.

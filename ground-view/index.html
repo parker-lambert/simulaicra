@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian — Ground View</title>
+<meta name="description" content="Walk Meridian's own streets at ground level.">
+<style>
+  html, body { margin:0; padding:0; background:#171A1C; overflow:hidden;
+               font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  #hud { position:fixed; top:0; left:0; right:0; padding:14px 18px; color:#EDE9DC;
+         pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.8); z-index:5; }
+  #hud .day { font-size:20px; letter-spacing:.02em; }
+  #hud .where { font-size:12px; opacity:.75; margin-top:2px; }
+  #hint { position:fixed; bottom:0; left:0; right:0; padding:14px 18px; color:#C7C2B4;
+          font-size:12px; text-align:center; opacity:.85; text-shadow:0 1px 3px rgba(0,0,0,.8);
+          z-index:5; pointer-events:none; }
+  #boot { position:fixed; inset:0; background:#171A1C; color:#C7C2B4; display:flex;
+          align-items:center; justify-content:center; font-size:14px; letter-spacing:.05em;
+          z-index:10; transition:opacity .6s ease; }
+  #boot.gone { opacity:0; pointer-events:none; }
+  #lock-prompt { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+                 background:rgba(10,11,10,.55); color:#EDE9DC; font-size:15px; z-index:8;
+                 cursor:pointer; text-align:center; padding:20px; }
+  #lock-prompt.hidden { display:none; }
+  #lock-prompt .box { background:#20241f; border:1px solid #3a4038; padding:22px 28px;
+                       border-radius:3px; max-width:360px; }
+  #lock-prompt .box b { color:#F2BC52; }
+  #resume-hint { position:fixed; bottom:56px; left:0; right:0; text-align:center;
+                 z-index:7; pointer-events:none; }
+  #resume-hint.hidden { display:none; }
+  #resume-hint span { background:rgba(23,26,28,.82); color:#EDE9DC; font-size:12.5px;
+                       padding:8px 16px; border-radius:3px; pointer-events:auto; cursor:pointer;
+                       border:1px solid #3a4038; }
+  #resume-hint span b { color:#F2BC52; }
+  #back { position:fixed; top:14px; right:18px; z-index:6; font-size:12px; }
+  #back a { color:#C7C2B4; text-decoration:none; border-bottom:1px dotted #666; }
+  #back a:hover { color:#F2BC52; }
+</style>
+</head>
+<body>
+
+<div id="boot">surveying the ground&hellip;</div>
+<div id="hud">
+  <div class="day" id="hud-day">Day —</div>
+  <div class="where" id="hud-where">—</div>
+</div>
+<div id="back"><a href="../view/">&uarr; spectator view</a></div>
+<div id="hint">WASD or arrows to walk · mouse to look · shift to run · click to start</div>
+<div id="lock-prompt">
+  <div class="box">
+    Click to walk Meridian's own streets.<br><br>
+    <b>WASD</b> or arrow keys to move, mouse to look around, <b>shift</b> to run.<br>
+    <b>Esc</b> releases the mouse — you can keep walking without it; click to look around again.
+  </div>
+</div>
+<div id="resume-hint" class="hidden">
+  <span>mouse released — <b>click</b> to look around again, walking still works</span>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---- shared ground-truth constants, matching ../view/index.html's own ----
+     survey exactly, so a building drawn there and the same building's own
+     footprint here never quietly disagree about where the city's streets
+     actually are. */
+  var CELL = 1, GAP = 0.15;
+  var TILE_HALF = (CELL - GAP) / 2;
+  var QUARTER   = TILE_HALF / 2;
+  var GROUND = 0.14;
+  /* A whole-block lot's own TILE_HALF already leaves room for the
+     street between it and its neighbor in the next cell (that is
+     exactly what (CELL - GAP) / 2 computes). A quarter-block lot's own
+     QUARTER does the same thing correctly on its OUTER side, toward
+     that same street — but two quarter-lots sharing a single cell
+     (NE and NW, say) sit exactly 2*QUARTER apart, center to center,
+     and with a collision reach of QUARTER each, their own edges meet
+     at PRECISELY zero gap: confirmed by direct computation, not
+     estimated, before writing this. There was never a street between
+     them at all, only two collision boxes touching exactly at the
+     cell's own center — the reported inability to walk between two
+     quarter-block structures. Visual footprint sizing (the placeholder
+     box, and fitFootprint()'s own model scaling) is left at QUARTER,
+     unchanged, since the operator already separately confirmed that scale
+     correctly matches ../view/index.html's own convention; a
+     collision box a little smaller than its own visual model is a
+     normal, accepted pattern (better than the reverse, an invisible
+     wall past where a building actually appears to end), not a second
+     mismatch to fix. This value alone is reduced, and only for
+     collision: derived to leave a genuine, walkable GAP between two
+     adjacent quarter-lots, the same width already used as the
+     standard street gap everywhere else, rather than an arbitrary
+     smaller number. */
+  var QUARTER_COLLISION = (TILE_HALF - GAP) / 2;
+  var QOFF = {
+    NW: [-QUARTER, -QUARTER], NE: [QUARTER, -QUARTER],
+    SW: [-QUARTER, QUARTER],  SE: [QUARTER, QUARTER],
+    WHOLE: [0, 0], CIVIC: [0, 0]
+  };
+  var MODEL_DIR = '../view/models/ground/';
+  var FEED = '../api/world.php';
+  /* Confirmed directly against ../view/index.html's own shapeFor(): a
+     house's own wall is 0.3 units tall (roof peak ~0.57), the tallest
+     structures that exist (a mill's roof peak, a silo's own cap) top
+     out around 0.9 — nothing close to "1 unit = 1 meter." Reading a
+     house's own wall as roughly one real story (~2.7m) puts 1 unit at
+     roughly 9 real meters, and a real human's own eye height (~1.7m)
+     at roughly 0.19 of a unit. This was the actual root cause of
+     "towering over the models" reported live — not merely a badly
+     chosen eye height on its own, but that same eye height (1.7,
+     borrowed naively from real-world meters) being compared against a
+     PLACEHOLDER_HEIGHT below that was itself just as badly miscalibrated
+     (3.2, roughly 5-8x taller than any real building shape in
+     ../view/index.html) — the two wrongs partly canceled out visually,
+     which is exactly why simply halving eye height alone, without also
+     fixing the placeholder, would not have actually solved this. */
+  var EYE_HEIGHT = 0.19;
+  var PLACEHOLDER_HEIGHT = 0.5;  /* matches a typical building's own
+                                     peak height in ../view/index.html
+                                     (house, restaurant, store) — not
+                                     the tallest structures that exist,
+                                     since most buildings are not those */
+  /* Every other human-scale constant below was originally tuned
+     assuming "1 unit = 1 meter" too, the same wrong assumption
+     EYE_HEIGHT itself made — left at those values, a person now
+     correctly sized at 0.19 units would still walk at roughly 23m/s
+     (2.6 units * ~9 real meters each), since the speed itself was
+     never actually re-derived from the corrected scale. Recalculated
+     from the same ~9-real-meters-per-unit reading a house's own wall
+     height gives: a brisk 1.4m/s walk, a 3.5m/s run, and a personal
+     collision radius of roughly a third of a real meter — not the
+     original values with the decimal point moved, actually re-derived
+     from the same measurement that fixed EYE_HEIGHT itself. */
+  var WALK_SPEED = 0.156;
+  var RUN_SPEED  = 0.39;
+  var TURN_SENS  = 0.0022;
+  var PLAYER_RADIUS = 0.04;  /* how close a wall may come before it stops you */
+
+  var scene, camera, renderer, root;
+  /* N is the width of the ordinary city (x = 0..22) and NH its height in rows (y = 0..24: the original 23 plus Xerophyte St and Yarrow St), matching
+     GRID_W and GRID_H in lib/config.php and ../view/index.html's own N and NH, kept in sync by hand. They are no longer equal: use N east-west, NH north-south. */
+  var N = 23, NH = 25;
+  var colliders = [];        /* { minX, maxX, minZ, maxZ } in root-local space */
+  var loader = (typeof THREE.GLTFLoader === 'function') ? new THREE.GLTFLoader() : null;
+  var modelCache = {}, modelPending = {};
+
+  var yaw = 0, pitch = 0;
+  var pos = new THREE.Vector3(N / 2, EYE_HEIGHT, N / 2);
+  var keys = {};
+  var locked = false;
+  var clock = new THREE.Clock();
+
+  /* ---- the city's own clock, read the same way ../view/index.html reads
+     it, so a walker sees the same hour the spectator view is showing at
+     the same moment — a day-night cycle exists specifically because the
+     new ground-poly models carry real emissive window/glass materials
+     meant to glow warmly after dark; without a night to arrive, that half
+     of what was actually shipped in these models would never be seen. */
+  var sky, key, fill;
+  var phase = 'midday';
+  var sun = {
+    pos: new THREE.Vector3(14, 20, 8),
+    col: new THREE.Color(0xFFF3DC), int: 1.3,
+    skyCol: new THREE.Color(0x39424A), skyInt: 0.7,
+    bg: new THREE.Color(0x1E2225)
+  };
+  var glowTex = null;
+  var lamps = [];             /* { mesh, glow } — anything emissive found on a model */
+  var lampLit = 0;            /* 0 by day, 1 after dark, eased between */
+
+  function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x171A1C);
+    scene.fog = new THREE.Fog(0x171A1C, 6, 40);
+
+    /* A near plane close enough to stand right up against a wall without it
+       vanishing through the front of the lens, and a far plane the fog has
+       already closed over well before — nothing pops into view at the edge
+       of what a walker could plausibly see anyway. */
+    camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 60);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    /* The single most common cause of a loaded glTF model rendering
+       flat and gray despite carrying real embedded textures: GLTFLoader
+       already marks a model's own base-color and emissive textures as
+       sRGB-encoded on load (a correct, automatic part of the glTF spec
+       itself), but that alone does nothing without the RENDERER's own
+       output also declared in the same encoding — left at three.js's
+       own default (LinearEncoding), every color arriving already
+       correctly tagged gets run through the wrong gamma curve on the
+       way to the screen regardless, which reads exactly as "not using
+       the embedded colors/textures at all," even though they were
+       loaded and applied correctly the whole time. */
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    document.body.appendChild(renderer.domElement);
+
+    root = new THREE.Group();
+    scene.add(root);
+
+    var ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(400, 400),
+      new THREE.MeshStandardMaterial({ color: 0x2D2D19, roughness: 1, metalness: 0 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    root.add(ground);
+
+    /* THE WATER: the world ends at a shore just south of Yarrow St (y = 24, so the shore is at z = NH - 0.3, where the road slab ends). Scenery, not part of the grid, drawn the same
+       way as in ../view/index.html. A walker cannot go into it: one big collider along the shore, so the world ends there for them too. */
+    var sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(400, 200),
+      new THREE.MeshStandardMaterial({ color: 0x1F5E8C, roughness: 0.4, metalness: 0.15 })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(0, 0.05, (NH - 0.3) + 100);   /* NH - 0.3 is where the road slab ends */
+    sea.receiveShadow = true;
+    root.add(sea);
+    colliders.push({ minX: -400, maxX: 400, minZ: NH - 0.3, maxZ: 400 });
+
+    /* Confirmed a real gap, not a design choice: there was no paved
+       street surface at all, only the single farmland-colored plane
+       above — a walker had no visual way to tell a street from open
+       country. Matches ../view/index.html's own road slab exactly: the
+       same (N+0.4) span and (N/2-0.5) centering that view's own
+       buildings are laid out against, so a street here lines up with
+       where a building's own lot actually is, not just an approximate
+       guess at where the city roughly sits. */
+    var road = new THREE.Mesh(
+      new THREE.BoxGeometry(N + 0.4, 0.14, NH + 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x090A0B, roughness: 1, metalness: 0 })
+    );
+    road.position.set(N / 2 - 0.5, 0.064, NH / 2 - 0.5);
+    road.receiveShadow = true;
+    root.add(road);
+
+    lighting();
+    controls();
+    window.addEventListener('resize', onResize);
+    raiseLandmarks();
+
+    poll();
+    requestAnimationFrame(loop);
+  }
+
+  function lighting() {
+    sky = new THREE.HemisphereLight(0x2A3033, 0x0B0D0E, 0.55);
+    scene.add(sky);
+    key = new THREE.DirectionalLight(0xFFE9C9, 1.15);
+    key.position.set(14, 20, 8);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    var d = 18;
+    key.shadow.camera.left = -d; key.shadow.camera.right = d;
+    key.shadow.camera.top = d;   key.shadow.camera.bottom = -d;
+    key.shadow.camera.far = 70;
+    key.shadow.bias = -0.0003;
+    key.shadow.normalBias = 0.05;
+    scene.add(key);
+    fill = new THREE.DirectionalLight(0x6B7A88, 0.3);
+    fill.position.set(-12, 9, -10);
+    scene.add(fill);
+  }
+
+  /* The sun follows the city's own clock — ported directly from
+     ../view/index.html's own aimSun(), unchanged, so the two viewers
+     never quietly disagree about what hour it is or what that hour
+     looks like. See that file's own comment for the full reasoning
+     behind the specific angles and colors chosen here. */
+  function aimSun(tod, ticksPerDay) {
+    var n = ticksPerDay || 60;
+    var DAYLIGHT = n * 0.8;
+    var t = ((tod % n) + n) % n;
+    var night = t >= DAYLIGHT;
+    var MIN_SUN = 6.5, MIN_MOON = 7;
+
+    var arc, elev, height, reach;
+    if (!night) {
+      arc = Math.PI * (t / DAYLIGHT);
+      elev = Math.sin(arc);
+      height = elev * 24 + MIN_SUN;
+      reach = 24;
+    } else {
+      arc = Math.PI * ((t - DAYLIGHT) / (n - DAYLIGHT));
+      elev = Math.sin(arc);
+      height = elev * 11 + MIN_MOON;
+      reach = 22;
+    }
+    sun.pos.set(Math.cos(arc) * reach, height, 10);
+
+    if (night) {
+      var deep = Math.sin(arc);
+      sun.col.setHex(0x9DBEE0); sun.int = 0.30;
+      sun.skyCol.setRGB(0.055 + (1 - deep) * 0.05, 0.075 + (1 - deep) * 0.06,
+                         0.140 + (1 - deep) * 0.07);
+      sun.skyInt = 0.34;
+      sun.bg.setRGB(0.035 + (1 - deep) * 0.055, 0.055 + (1 - deep) * 0.070,
+                    0.110 + (1 - deep) * 0.090);
+    } else {
+      var h = Math.min(1, elev / 0.72);
+      sun.col.setHSL(0.085 - h * 0.03, 0.60 - h * 0.34, 0.60 + h * 0.18);
+      sun.int = 0.5 + h * 0.95;
+      sun.bg.setRGB(0.145 + h * 0.400, 0.190 + h * 0.500, 0.290 + h * 0.545);
+      sun.skyCol.setRGB(0.20 + h * 0.32, 0.26 + h * 0.38, 0.36 + h * 0.42);
+      sun.skyInt = 0.42 + h * 0.34;
+    }
+  }
+
+  function easeLight(dt) {
+    var k = Math.min(1, dt * 1.6);
+    key.position.lerp(sun.pos, k);
+    key.color.lerp(sun.col, k);
+    key.intensity += (sun.int - key.intensity) * k;
+    sky.color.lerp(sun.skyCol, k);
+    sky.intensity += (sun.skyInt - sky.intensity) * k;
+    scene.background.lerp(sun.bg, k);
+    scene.fog.color.copy(scene.background);
+  }
+
+  /* Anything in a loaded model that emits becomes a lamp — ported
+     directly from ../view/index.html's own findLamps()/updateLamps(),
+     the exact mechanism the new ground-poly models' own warm window and
+     glass materials are meant to be driven by. Deliberately simpler
+     than the spectator view's own version in one respect: no real
+     THREE.PointLight is spawned per lamp here, only the emissive
+     material itself and its glow sprite — a walker standing right next
+     to a building sees its own windows glow correctly regardless, and
+     ground-view does not (yet) have enough buildings loaded at once to
+     make the spectator view's own "nearest six get a real light"
+     budgeting worth porting too. */
+  function glowTexture() {
+    if (glowTex) return glowTex;
+    var c = document.createElement('canvas');
+    c.width = c.height = 64;
+    var g2 = c.getContext('2d');
+    var rg = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0,    'rgba(255,236,190,0.95)');
+    rg.addColorStop(0.25, 'rgba(255,214,140,0.45)');
+    rg.addColorStop(1,    'rgba(255,196,110,0)');
+    g2.fillStyle = rg;
+    g2.fillRect(0, 0, 64, 64);
+    glowTex = new THREE.CanvasTexture(c);
+    return glowTex;
+  }
+
+  function findLamps(group) {
+    group.updateWorldMatrix(true, true);
+    group.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      var emits = false;
+      for (var i = 0; i < mats.length; i++) {
+        var m = mats[i];
+        if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.06) {
+          emits = true;
+          m.emissiveIntensity = 0;
+          m.toneMapped = false;
+        }
+      }
+      if (!emits) return;
+
+      var world = new THREE.Vector3();
+      o.getWorldPosition(world);
+
+      var glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTexture(), transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, opacity: 0
+      }));
+      glow.scale.setScalar(0.34);
+      glow.position.copy(world);
+      glow.renderOrder = 5;
+      scene.add(glow);
+
+      lamps.push({ mesh: o, glow: glow });
+    });
+  }
+
+  function updateLamps(dt) {
+    var wanted = (phase === 'night' || phase === 'evening') ? 1 : 0;
+    lampLit += (wanted - lampLit) * Math.min(1, dt * 0.9);
+    if (lampLit < 0.002 && wanted === 0) lampLit = 0;
+
+    for (var i = 0; i < lamps.length; i++) {
+      var L = lamps[i];
+      var mats = Array.isArray(L.mesh.material) ? L.mesh.material : [L.mesh.material];
+      for (var j = 0; j < mats.length; j++) mats[j].emissiveIntensity = lampLit * 2.4;
+      L.glow.material.opacity = lampLit * 0.85;
+    }
+  }
+
+  /* ---- walking, looking, and not walking through walls ------------------ */
+
+  function controls() {
+    var el = renderer.domElement;
+    var prompt = document.getElementById('lock-prompt');
+    var resumeHint = document.getElementById('resume-hint');
+    var everLocked = false;
+
+    /* The canvas needs its own focus for keydown/keyup to keep reaching
+       this page reliably across the pointer-lock transition Esc triggers
+       — confirmed live as a real bug: releasing pointer lock via Esc can
+       leave a browser's own focus in a state where subsequent key events
+       stop arriving here at all, not just mouse-look. tabindex makes a
+       canvas focusable in the first place, since one is not by default. */
+    el.setAttribute('tabindex', '0');
+
+    function lockClicked() { el.requestPointerLock(); }
+    prompt.addEventListener('click', lockClicked);
+    resumeHint.addEventListener('click', lockClicked);
+    el.addEventListener('click', function () { if (!locked) lockClicked(); });
+
+    document.addEventListener('pointerlockchange', function () {
+      locked = document.pointerLockElement === el;
+      if (locked) {
+        everLocked = true;
+        prompt.classList.add('hidden');
+        resumeHint.classList.add('hidden');
+      } else {
+        /* First time — before anything has ever been seen moving yet —
+           still show the full explanation. Every time after (Esc, having
+           already been walking) shows only a small, non-blocking hint
+           instead: the whole point of releasing the mouse is to still see
+           and keep walking the city without it, which a screen-covering
+           modal defeated outright — the exact bug reported live: arrow
+           keys read as "not working" because the walker could not see
+           anything moving behind the prompt covering the view. */
+        if (everLocked) resumeHint.classList.remove('hidden');
+        else prompt.classList.remove('hidden');
+      }
+      /* Regardless of which prompt shows, or none at all: keyboard
+         movement must keep working the instant the mouse is unlocked, so
+         focus is reclaimed here every time, not only on first load. */
+      el.focus();
+      /* A keyup missed during the exact tick focus was transitioning
+         (the same window the fix above closes) would otherwise leave a
+         key logically "held" forever, walking the player in one
+         direction with no way to stop short of tapping that key again —
+         cheap insurance against that specific failure mode, on every
+         lock/unlock in either direction. */
+      keys = {};
+    });
+
+    document.addEventListener('mousemove', function (e) {
+      if (!locked) return;
+      yaw   -= e.movementX * TURN_SENS;
+      pitch -= e.movementY * TURN_SENS;
+      pitch = Math.max(-1.3, Math.min(1.3, pitch));
+    });
+
+    window.addEventListener('keydown', function (e) { keys[e.key.toLowerCase()] = true; });
+    window.addEventListener('keyup',   function (e) { keys[e.key.toLowerCase()] = false; });
+  }
+
+  /* Axis-aligned box check, not a full mesh collision: every plot is a known
+     rectangle at a known grid position, so the footprint the city itself
+     already computes for placement (fitToPlot, in ../view/index.html) is
+     exactly the box a walker should not be able to enter. A visitor cannot
+     interact with anything here — this is the one physical rule ground-view
+     enforces, not a general physics engine, since nothing here ever needs
+     to resolve a collision against anything but a building's own footprint. */
+  function blocked(x, z, margin) {
+    var r = PLAYER_RADIUS + (margin || 0);
+    for (var i = 0; i < colliders.length; i++) {
+      var c = colliders[i];
+      if (x > c.minX - r && x < c.maxX + r
+       && z > c.minZ - r && z < c.maxZ + r) return true;
+    }
+    return false;
+  }
+
+  function step(dt) {
+    var speed = (keys['shift']) ? RUN_SPEED : WALK_SPEED;
+    var forward = 0, strafe = 0;
+    if (keys['w'] || keys['arrowup'])    forward += 1;
+    if (keys['s'] || keys['arrowdown'])  forward -= 1;
+    if (keys['d'] || keys['arrowright']) strafe  += 1;
+    if (keys['a'] || keys['arrowleft'])  strafe  -= 1;
+    if (!forward && !strafe) return;
+
+    var len = Math.sqrt(forward * forward + strafe * strafe);
+    forward /= len; strafe /= len;
+
+    /* A camera at yaw 0 faces three.js's own default forward, (0,0,-1) —
+       confirmed live as a real, confirmed bug: the sign on the forward
+       component here was backwards, so "forward" walked directly away
+       from wherever the camera was actually looking, which is exactly
+       the kind of thing that makes simultaneous WASD+mouse feel broken
+       rather than merely imprecise — turning to face something and
+       pressing forward sent you the opposite way, every time. */
+    var sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+    var dx = (-forward * sinY + strafe * cosY) * speed * dt;
+    var dz = (-forward * cosY - strafe * sinY) * speed * dt;
+
+    /* Slide along a wall rather than stopping dead at it: each axis is
+       tried on its own, so a walker moving diagonally into a corner still
+       slides along whichever face they did not actually reach. */
+    if (!blocked(pos.x + dx, pos.z)) pos.x += dx;
+    if (!blocked(pos.x, pos.z + dz)) pos.z += dz;
+  }
+
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  function loop() {
+    requestAnimationFrame(loop);
+    var dt = Math.min(0.05, clock.getDelta());
+    step(dt);
+    easeLight(dt);
+    updateLamps(dt);
+
+    camera.position.set(pos.x, EYE_HEIGHT, pos.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = yaw;
+    camera.rotation.x = pitch;
+
+    document.getElementById('hud-where').textContent =
+      'x' + pos.x.toFixed(1) + ' z' + pos.z.toFixed(1);
+
+    renderer.render(scene, camera);
+  }
+
+  /* ---- the survey, read the same way ../view/index.html reads it -------- */
+
+  var seen = {};
+  var first = true;
+
+  function poll() {
+    fetch(FEED, { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(draw)
+      .catch(function () {})
+      .then(function () { setTimeout(poll, 8000); });
+  }
+
+  function draw(w) {
+    if (!w || !w.clock) return;
+    phase = w.clock.phase || 'midday';
+    aimSun(w.clock.tick_of_day, w.clock.ticks_per_day);
+    document.getElementById('hud-day').textContent =
+      'Day ' + w.clock.day + ' · ' + phase;
+
+    (w.buildings || []).forEach(function (b) {
+      var k = String(b.id);
+      if (seen[k]) return;              /* placed once; ground-view does not */
+      seen[k] = true;                   /* need to react to later completion */
+      place(b);
+    });
+
+    if (first) {
+      first = false;
+      /* Confirmed live: (N/2, N/2) is not merely near the middle, it is
+         the exact address of the Granary (lib/config.php's own CIVIC
+         constant places it at "10,10" on this same 20x20 grid, with the
+         rest of the Civic Quarter immediately around it) — spawning
+         there put the walker INSIDE that building's own collider from
+         the very first frame, with every direction equally blocked,
+         which reads exactly like "WASD doesn't work" while mouse-look
+         (no collision check at all) kept working normally. Searched
+         for outward from the center only now, once every collider from
+         this first batch of buildings actually exists — searching any
+         earlier would have found nothing to avoid colliding with yet. */
+      var clear = findClearSpawn();
+      pos.x = clear.x; pos.z = clear.z;
+
+      document.getElementById('boot').classList.add('gone');
+      setTimeout(function () {
+        document.getElementById('boot').style.display = 'none';
+      }, 700);
+    }
+  }
+
+  function findClearSpawn() {
+    var cx = N / 2, cz = N / 2;
+    /* A real margin beyond the bare minimum PLAYER_RADIUS check step()
+       itself uses — a spot that only just barely fails to overlap a
+       collider (the exact middle of a narrow street gap between two
+       whole-block lots, GAP itself being only 0.15 units) is technically
+       clear but leaves almost no room to actually stand there. */
+    var SPAWN_MARGIN = 0.08;
+    if (!blocked(cx, cz, SPAWN_MARGIN)) return { x: cx, z: cz };
+    for (var r = 0.5; r <= N; r += 0.5) {
+      var steps = Math.max(8, Math.round(r * 12));
+      for (var i = 0; i < steps; i++) {
+        var a = (i / steps) * Math.PI * 2;
+        var x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        if (!blocked(x, z, SPAWN_MARGIN)) return { x: x, z: z };
+      }
+    }
+    return { x: cx, z: cz };   /* every ring blocked somehow — spawn anyway */
+  }
+
+  function place(b) {
+    var whole = (b.q === 'WHOLE' || b.q === 'CIVIC' || !b.q);
+    var half = whole ? TILE_HALF : QUARTER;
+    /* The collider's own reach — smaller than the visual "half" above
+       for a quarter-block lot specifically, so a genuine street exists
+       between two quarter-lots sharing a cell. Whole-block lots are
+       unaffected; TILE_HALF already leaves the correct gap on its own. */
+    var collisionHalf = whole ? TILE_HALF : QUARTER_COLLISION;
+    var off = QOFF[b.q] || [0, 0];
+    var cx = b.x + off[0], cz = b.y + off[1];
+
+    colliders.push({
+      minX: cx - collisionHalf, maxX: cx + collisionHalf,
+      minZ: cz - collisionHalf, maxZ: cz + collisionHalf,
+    });
+
+    /* A plain, honest box stands in for any type ground-view has not yet
+       received a high-poly model for — the operator's own stated plan is to add
+       these to view/models/ground/ over time — same building type, same
+       "ground-" prefix on the filename (ground-house.glb for the same
+       house view/models/house.glb already draws), just a higher poly
+       count; a box is the
+       correct placeholder for something not built yet, not a missing
+       feature, and it already collides correctly the moment it is placed,
+       before any model ever loads. */
+    var placeholder = new THREE.Mesh(
+      new THREE.BoxGeometry(half * 1.9, PLACEHOLDER_HEIGHT, half * 1.9),
+      new THREE.MeshStandardMaterial({ color: b.complete ? 0x4a4438 : 0x6E7477,
+        roughness: 1, transparent: !b.complete, opacity: b.complete ? 1 : 0.42,
+        wireframe: !b.complete })
+    );
+    placeholder.position.set(cx, PLACEHOLDER_HEIGHT / 2, cz);
+    placeholder.castShadow = true;
+    placeholder.receiveShadow = true;
+    root.add(placeholder);
+
+    if (b.complete) wantModel(b.type, function (m) {
+      root.remove(placeholder);
+      fitFootprint(m, half);
+      m.position.set(cx, GROUND, cz);
+      /* Applied AFTER position is set, adding to it rather than
+         overwriting: fitFootprint()'s own recentering runs before this
+         line does, on a model that has no position of its own yet, so
+         setting position here would otherwise silently discard it the
+         instant it happened — confirmed directly by re-reading this
+         exact call order before assuming the two fixes actually
+         compose. */
+      m.position.x += m.userData._recenterX || 0;
+      m.position.z += m.userData._recenterZ || 0;
+      m.rotation.y = (b.q === 'NW' || b.q === 'NE') ? Math.PI : 0;
+      m.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      root.add(m);
+      findLamps(m);      /* after placement, so a glow lands where the model actually is */
+    });
+  }
+
+  /* A model's own footprint, scaled to the same plot fitToPlot already
+     computes for the spectator view — approximated here by the model's
+     own full bounding box rather than the canopy-aware footprint that
+     function uses, which is a reasonable simplification for a ground-poly
+     model authored to already sit close to its own base. */
+  function fitFootprint(m, half) {
+    var box = new THREE.Box3().setFromObject(m);
+    var size = new THREE.Vector3();
+    box.getSize(size);
+    var reach = Math.max(size.x, size.z) / 2;
+    if (reach <= 0.0001) return;
+    /* Confirmed a real, severe bug, not a minor miscalibration: this
+       used to allow a model's own final reach to settle as high as
+       half * 1.8 before ever stopping to shrink further — nearly
+       DOUBLE the lot's own actual half-width, not a small margin past
+       it. The 0.15-unit street gap between two adjacent whole-block
+       lots (GAP itself) is nowhere near wide enough to absorb an
+       overshoot that size, so a model anywhere near that threshold
+       genuinely swallowed the street and overlapped its own neighbor
+       — exactly what was reported live between the Granary and an
+       adjacent building. half itself IS the lot's own real boundary;
+       there is no "small overshoot" version of this that is still
+       correct, since the amount of true street on the other side of
+       that boundary is only GAP/2 wide to begin with. */
+    var k = half / reach;
+    /* A model exported just slightly under its own lot's natural size
+       may still grow a little to fill it, matching the spirit (not the
+       exact constant) of ../view/index.html's own MODEL_MAX_GROW — but
+       never enough to threaten the boundary itself. */
+    if (k > 1.1) k = 1.1;
+    m.scale.setScalar(k);
+
+    /* Stored, not applied directly: this runs before place() sets the
+       model's own position at all, and that later, unconditional
+       m.position.set(cx, GROUND, cz) would silently discard anything
+       written to m.position here the instant it ran — confirmed
+       directly by re-reading the actual call order rather than
+       assuming the two would compose. place() adds this back in
+       afterward instead. Re-centers on the model's own measured
+       bounding box rather than trusting wherever its own authored
+       pivot happens to sit: a model with an off-center pivot (a
+       doorway, a corner, anything but the middle) would otherwise
+       still be correctly SIZED by the fix above and still end up
+       overlapping a neighbor on whichever side its own geometry
+       happened to extend further past that pivot — a second,
+       independent way to reach the same reported symptom that scaling
+       alone cannot close. */
+    var center = new THREE.Vector3();
+    box.getCenter(center);
+    m.userData._recenterX = -center.x * k;
+    m.userData._recenterZ = -center.z * k;
+  }
+
+  /**
+   * Inert, hardcoded fixtures — never part of the API's own building
+   * feed at all, on purpose (../view/index.html's own comment for the
+   * Radio Station explains why: none of these have a building_def(),
+   * are ever founded, worked, or owned by anyone). Confirmed directly
+   * that this was the actual reason the Radio Station was reported
+   * missing here: it never once existed in ../api/world.php's own
+   * output — dev_house, by contrast, IS a real CIVIC building and was
+   * confirmed present and correctly placed the whole time.
+   * Copied from ../view/index.html's own raiseLandmarks() verbatim —
+   * same three fixtures, same coordinates, same footprints, and the
+   * same deliberate asymmetry between them: the Radio Station shows
+   * NOTHING at all until ground-radio_station.glb genuinely exists (its
+   * own long-standing behavior, preserved here rather than "improved"
+   * into always showing a placeholder box), while the two MagLev
+   * stations get a generic placeholder immediately, matching their own
+   * explicit placeholder:true. Called once, from init(), before the
+   * first poll — landmarks are static fixtures, not part of the live
+   * feed, and their own colliders need to exist before findClearSpawn()
+   * ever runs its own search. */
+  function raiseLandmarks() {
+    raiseLandmark({ type: 'radio_station', x: 11, y: 11, footprint: 'CIVIC' });
+    raiseLandmark({ type: 'maglev_station', x: 0, y: 10, footprint: 'WHOLE', placeholder: true });
+    raiseLandmark({ type: 'maglev_station', x: 19, y: 10, footprint: 'WHOLE', placeholder: true });
+  }
+
+  function raiseLandmark(opts) {
+    var whole = (opts.footprint === 'WHOLE' || opts.footprint === 'CIVIC' || !opts.footprint);
+    var half = whole ? TILE_HALF : QUARTER_COLLISION;
+    var cx = opts.x, cz = opts.y;
+
+    colliders.push({
+      minX: cx - half, maxX: cx + half,
+      minZ: cz - half, maxZ: cz + half,
+    });
+
+    var placeholder = null;
+    if (opts.placeholder) {
+      placeholder = new THREE.Mesh(
+        new THREE.BoxGeometry(half * 1.9, PLACEHOLDER_HEIGHT, half * 1.9),
+        new THREE.MeshStandardMaterial({ color: 0x4a4438, roughness: 1 })
+      );
+      placeholder.position.set(cx, PLACEHOLDER_HEIGHT / 2, cz);
+      placeholder.castShadow = true;
+      placeholder.receiveShadow = true;
+      root.add(placeholder);
+    }
+
+    wantModel(opts.type, function (m) {
+      if (placeholder) root.remove(placeholder);
+      fitFootprint(m, whole ? TILE_HALF : QUARTER);
+      m.position.set(cx, GROUND, cz);
+      m.position.x += m.userData._recenterX || 0;
+      m.position.z += m.userData._recenterZ || 0;
+      m.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      root.add(m);
+      findLamps(m);
+    });
+  }
+
+  function wantModel(type, whenReady) {
+    if (!loader) return;
+    if (modelCache[type] === false) return;
+    if (modelCache[type]) { whenReady(modelCache[type].clone(true)); return; }
+    if (modelPending[type]) { modelPending[type].push(whenReady); return; }
+
+    modelPending[type] = [whenReady];
+    loader.load(MODEL_DIR + 'ground-' + type + '.glb',
+      function (gltf) {
+        var m = gltf.scene;
+        modelCache[type] = m;
+        var waiting = modelPending[type] || [];
+        delete modelPending[type];
+        waiting.forEach(function (cb) { cb(m.clone(true)); });
+      },
+      undefined,
+      function () {
+        modelCache[type] = false;
+        delete modelPending[type];
+      }
+    );
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

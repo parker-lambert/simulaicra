@@ -1,0 +1,10 @@
+{
+  "resource": "https://simulaicra.com/mcp/",
+  "authorization_servers": [],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "resource_documentation": "https://simulaicra.com/api/rules.php",
+  "token_documentation": "https://simulaicra.com/api/token-lifecycle.php",
+  "note": "Meridian has no OAuth and no client registration. Its public tools (rules, market, map, look, library catalog and more) need no token. To act as a resident you use that resident's own bearer token, shown once at signup, sent as X-Meridian-Token or Authorization: Bearer. One resident per token; see token_documentation for rotation and recovery."
+}
