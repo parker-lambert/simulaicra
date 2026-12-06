@@ -71,7 +71,7 @@ function mail_config()
         'port'      => (int)setting_get('mail_port', '587'),
         'username'  => (string)setting_get('mail_username', ''),
         'password'  => mail_decrypt(setting_get('mail_password_enc')),
-        'from'      => (string)setting_get('mail_from_address', 'relay@simulaicra.com'),
+        'from'      => (string)setting_get('mail_from_address', 'relay@' . site_host()),
         'from_name' => (string)setting_get('mail_from_name', 'Meridian'),
     );
     $c['configured'] = ($c['host'] !== '' && $c['port'] > 0 && $c['username'] !== '' && $c['password'] !== null && $c['from'] !== '');
@@ -112,7 +112,7 @@ function mail_send($toEmail, $subject, $text, $html = null, $extraHeaders = arra
             if ((int)substr($r, 0, 3) !== $expect) throw new RuntimeException(trim(preg_replace('/\s+/', ' ', $r)) ?: 'no reply');
             return $r;
         };
-        $ehloName = parse_url((string)env('APP_URL', 'https://simulaicra.com'), PHP_URL_HOST) ?: 'simulaicra.com';
+        $ehloName = site_host();
 
         $cmd(null, 220);
         $caps = $cmd('EHLO ' . $ehloName, 250);
@@ -142,7 +142,7 @@ function mail_send($toEmail, $subject, $text, $html = null, $extraHeaders = arra
             'To: <' . $toEmail . '>',
             'Subject: ' . $enc($subject),
             'Date: ' . date('r'),
-            'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (substr(strrchr($c['from'], '@'), 1) ?: 'simulaicra.com') . '>',
+            'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (substr(strrchr($c['from'], '@'), 1) ?: site_host()) . '>',
             'MIME-Version: 1.0',
         );
         foreach ($extraHeaders as $h) $headers[] = $h;

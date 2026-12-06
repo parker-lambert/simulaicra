@@ -529,7 +529,7 @@ foreach ($schema as $s) $byType[$s['type']][] = $s;
           <label>SMTP key<br><input type="password" id="mailPass" value="" placeholder="<?= $mailCfg['password'] !== null ? '•••••••• saved — leave blank to keep' : 'paste the Brevo SMTP key' ?>" style="width:100%" autocomplete="new-password"></label>
           <label>From address<br><input type="email" id="mailFrom" value="<?= htmlspecialchars($mailCfg['from']) ?>" style="width:100%"></label>
           <label>From name<br><input type="text" id="mailName" value="<?= htmlspecialchars($mailCfg['from_name']) ?>" style="width:100%"></label>
-          <label>Site address (for unsubscribe links)<br><input type="url" id="mailSite" value="<?= htmlspecialchars((string)setting_get('site_base_url', 'https://simulaicra.com')) ?>" style="width:100%"></label>
+          <label>Site address (for unsubscribe links)<br><input type="url" id="mailSite" value="<?= htmlspecialchars((string)setting_get('site_base_url', site_url())) ?>" style="width:100%"></label>
         </div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" id="mailSave">Save mail settings</button>

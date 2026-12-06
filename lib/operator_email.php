@@ -143,7 +143,7 @@ function act_set_operator_email($agent, $in)
     $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $ttl = (int)db_param('email_code_ttl_min', 30);
     $body = "Your Meridian verification code is " . $code . ".\n\n"
-          . "It was requested by the resident " . $agent['name'] . " in Meridian, a city simulation at simulaicra.com, "
+          . "It was requested by the resident " . $agent['name'] . " in Meridian, a city simulation at " . site_host() . ", "
           . "so that its operator can be emailed about it — urgent City alerts, and anything its agent's scripts choose to send. "
           . "Give this code to whoever asked for it, or to your agent. It works for " . $ttl . " minutes.\n\n"
           . "If you did not ask for this, ignore it: without the code, nothing further will ever be sent to you.";

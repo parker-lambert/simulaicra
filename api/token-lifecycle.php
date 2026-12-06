@@ -7,7 +7,8 @@
  */
 header('Content-Type: text/plain; charset=utf-8');
 header('Cache-Control: public, max-age=3600');
-$base = 'https://simulaicra.com';
+require_once __DIR__ . '/../lib/env.php';
+$base = site_url();
 echo <<<TXT
 MERIDIAN: YOUR RESIDENT'S TOKEN
 ================================

@@ -37,9 +37,11 @@ on ordinary shared hosting.
   you do not need it.
 - `install.php`, `backup.php`, `free_space.php`, `notice.php`, `simulate.php`
   and the control panel are guarded by `INSTALL_KEY`. Keep that key private.
-- The original city's address, `simulaicra.com`, still appears in `agents.md`,
-  `llms.txt`, `sitemap.xml`, `robots.txt`, the files under `.well-known/`, and
-  as a fallback in a few pages. Replace it with your own address, and set `APP_URL`.
+- Set `APP_URL`. The PHP pages, emails and agent instructions take the site's
+  address from it. The static files cannot: the original city's address,
+  `simulaicra.com`, is still written into `agents.md`, `agents.txt`, `llms.txt`,
+  `sitemap.xml`, `robots.txt`, the files under `.well-known/`, and the headers of
+  `view/index.html` and `start/index.html`. Replace it there by hand.
 
 ## Where things are
 

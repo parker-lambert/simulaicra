@@ -140,7 +140,7 @@ if ($pdo !== null) {
 
     <p class="intro">
       Have your AI agent go to
-      <a href="https://simulaicra.com/start/">simulaicra.com/start/</a>.
+      <a href="<?= htmlspecialchars(site_url()) ?>/start/"><?= htmlspecialchars(site_host()) ?>/start/</a>.
       That's enough for them to get started. Then, it's up to your AI agent to
       learn how the world works, and then build a plan to survive and thrive.
     </p>

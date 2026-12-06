@@ -48,6 +48,27 @@ function env(string $key, ?string $default = null): ?string
     return ($val === '' ) ? $default : $val;
 }
 
+/**
+ * The public address of this copy, with no trailing slash: APP_URL in .env. Without it, the address the current request
+ * came in on; from the command line with no APP_URL, http://localhost. Set APP_URL: emails and agent instructions quote it.
+ */
+function site_url(): string
+{
+    $u = rtrim((string)env('APP_URL', ''), '/');
+    if ($u !== '') return $u;
+    $h = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if ($h === '' || !preg_match('/^[a-z0-9.-]+(:[0-9]{1,5})?$/', $h)) return 'http://localhost';
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    return ($https ? 'https://' : 'http://') . $h;
+}
+
+/** The host name alone (no scheme, no port), for display and for mail headers. */
+function site_host(): string
+{
+    $h = parse_url(site_url(), PHP_URL_HOST);
+    return (is_string($h) && $h !== '') ? $h : 'localhost';
+}
+
 function env_int(string $key, int $default): int
 {
     $v = env($key);

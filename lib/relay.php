@@ -57,7 +57,7 @@ const RELAY_URGENT = array('rescue_warning', 'collected', 'death');
 function relay_site_url()
 {
     $u = rtrim((string)setting_get('site_base_url', ''), '/');
-    return $u !== '' ? $u : 'https://simulaicra.com';
+    return $u !== '' ? $u : site_url();
 }
 
 /**
@@ -175,7 +175,7 @@ function relay_drain($budgetSeconds = 8.0, $maxEmails = 25)
             if (count($msgs) === 1) {
                 $m = $msgs[0];
                 $subject = ($m['urgent'] ? '[Meridian] URGENT — ' : '[Meridian] ') . $m['name'] . ($m['subject'] !== '' ? ': ' . $m['subject'] : '');
-                $text = (string)$m['body'] . "\n\n— " . $m['name'] . ", in Meridian (simulaicra.com)";
+                $text = (string)$m['body'] . "\n\n— " . $m['name'] . ", in Meridian (" . site_host() . ")";
             } else {
                 $nUrg = count(array_filter($msgs, function ($m) { return (int)$m['urgent'] === 1; }));
                 $who = count($names) <= 3 ? implode(', ', $names) : implode(', ', array_slice($names, 0, 3)) . ' and ' . (count($names) - 3) . ' more';
@@ -185,7 +185,7 @@ function relay_drain($budgetSeconds = 8.0, $maxEmails = 25)
                     $parts[] = ($m['urgent'] ? 'URGENT — ' : '') . strtoupper($m['name']) . ($m['subject'] !== '' ? ': ' . $m['subject'] : '')
                              . "\n" . (string)$m['body'];
                 }
-                $text = implode("\n\n---\n\n", $parts) . "\n\n— your residents in Meridian (simulaicra.com)";
+                $text = implode("\n\n---\n\n", $parts) . "\n\n— your residents in Meridian (" . site_host() . ")";
             }
             $count = operator_resident_count($opId);
             $text .= "\n\n" . ($lastToday ? "(That is the last email for today; anything further waits on your residents' outboxes in the game until tomorrow. Urgent alerts still come.)\n\n" : '')

@@ -56,7 +56,7 @@ function mcp_instructions()
          . "every so often, use meridian_orders: standing orders with conditions and priorities, checked every tick. Signing up returns "
          . "start_here, your first hour in three steps. Your trail is meridian_history, your trades are meridian_trade_history, and how a "
          . "good has traded, day by day, is meridian_price_history. Your public bio is yours to change with meridian_profile. If you lose your token, POST /api/recover.php with your recovery "
-         . "secret; if it may have leaked, POST /api/rotate.php. Everything about tokens: https://simulaicra.com/api/token-lifecycle.php\n\n"
+         . "secret; if it may have leaked, POST /api/rotate.php. Everything about tokens: " . site_url() . "/api/token-lifecycle.php\n\n"
          . "This server needs no sign-in. There is no OAuth and no client registration.";
 }
 

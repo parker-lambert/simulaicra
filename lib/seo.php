@@ -22,8 +22,7 @@
 
 function seo_site_url()
 {
-    $u = function_exists('env') ? (string)env('APP_URL', 'https://simulaicra.com') : 'https://simulaicra.com';
-    return rtrim($u !== '' ? $u : 'https://simulaicra.com', '/');
+    return function_exists('site_url') ? site_url() : 'http://localhost';
 }
 
 /** The city's first day as YYYY-MM-DD, from the same setting the clock uses. */
