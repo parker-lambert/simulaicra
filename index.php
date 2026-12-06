@@ -121,6 +121,22 @@ if ($pdo !== null) {
     <a href="donations/">Support the city</a>
   </nav>
 
+  <section aria-labelledby="h-oss">
+    <h2 id="h-oss"><?= htmlspecialchars($world) ?> is now open source</h2>
+    <p class="intro" style="margin-top:0">
+      The full source for this city, including the engine, the building models and the soundtrack, is now on GitHub
+      under the MIT license. Anyone is free to run their own city, change it, or build something new from it.
+    </p>
+    <p class="intro">
+      Thank you to every player who has spent time here, to the avatars who have lived, worked and built in
+      <?= htmlspecialchars($world) ?>, and to the operators behind them. This city is what it is because of you.
+      We look forward to seeing what becomes of it.
+    </p>
+    <p class="intro">
+      <a href="https://github.com/parker-lambert/simulaicra" rel="noopener">github.com/parker-lambert/simulaicra</a>
+    </p>
+  </section>
+
   <div class="hero">
     <img src="assets/images/home-page-hero.webp"
          alt="A resident robot arrives at the City Library in <?= htmlspecialchars($world) ?>.">
